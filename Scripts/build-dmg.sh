@@ -12,23 +12,25 @@ if ! security find-identity -p codesigning | grep -q "$IDENTITY"; then
     exit 1
 fi
 
-echo "▸ Building signed Tinycast.app (Release)…"
+echo "▸ Building signed app (Release)…"
 xcodebuild -project Tinycast.xcodeproj -scheme Tinycast -configuration Release \
     -derivedDataPath "$DERIVED" \
     CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$IDENTITY" OTHER_CODE_SIGN_FLAGS="--timestamp=none" \
     ${1:+MARKETING_VERSION="$1"} \
     build
 
-APP="$DERIVED/Build/Products/Release/Tinycast.app"
+NAME="$(xcodebuild -project Tinycast.xcodeproj -target Tinycast -configuration Release \
+    -showBuildSettings 2>/dev/null | awk -F' = ' '/^ *PRODUCT_NAME = / {print $2; exit}')"
+APP="$DERIVED/Build/Products/Release/${NAME}.app"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
-DMG="build/Tinycast-${VERSION}.dmg"
+DMG="build/${NAME}-${VERSION}.dmg"
 
 echo "▸ Packaging ${DMG}"
 STAGE="$(mktemp -d)"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-diskutil image create from "$STAGE" --format UDZO --volumeName "Tinycast" "$DMG" >/dev/null
+diskutil image create from "$STAGE" --format UDZO --volumeName "$NAME" "$DMG" >/dev/null
 rm -rf "$STAGE"
 
 echo "✓ $DMG"
