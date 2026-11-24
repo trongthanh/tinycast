@@ -3,19 +3,19 @@
 `Define Word` is a launcher command and a fallback. The command opens the dictionary screen (`.dictionary`)
 empty; the fallback opens it on whatever was typed. The search field stays the term, so a different
 word is one edit away. Definitions come from the dictionaries enabled in Dictionary.app; near misses
-come from macOS's native spelling candidates, filtered to words those dictionaries can define — no
+come from macOS's native spelling candidates, filtered to words those dictionaries can define: no
 network, no bundled word list.
 
 ## Invariants
 
 - **The command gates the fallback, never the reverse.** Define Word has no feature pane, so
-  Settings › Commands is its switch: while the command is hidden there — itself or the whole Commands
-  category — `FallbackCoordinator` offers no Define Word fallback and Settings › Fallbacks does not
+  Settings › Commands is its switch: while the command is hidden there (itself or the whole Commands
+  category), `FallbackCoordinator` offers no Define Word fallback and Settings › Fallbacks does not
   list it. While it is visible, the fallback's own checkbox hides just the fallback, leaving the
   command searchable.
 - **The page comes from an undocumented call, resolved at run time.** The public
   `DCSCopyTextDefinition` returns one unbroken line, so `DictionaryService` asks for the record's XHTML
-  through `DCSGetActiveDictionaries`, `DCSCopyRecordsForSearchString` and `DCSRecordCopyData` — what
+  through `DCSGetActiveDictionaries`, `DCSCopyRecordsForSearchString` and `DCSRecordCopyData`, what
   Dictionary.app itself reads. They are found with `dlsym`, never linked: a macOS that drops one loses
   the layout and falls back to the public plain text, rather than failing to launch.
 - **The span classes are the only structure, and `DictionaryMarkup` is the only reader of them.**
@@ -32,10 +32,10 @@ network, no bundled word list.
   the stylesheets space `exg`. Unknown markup reads as plain text in the nearest block, so a format
   change degrades rather than drops words. A record built from the plain Dictionary Development Kit
   template has no classes at all, so its `h1` is the headword and each `p` a paragraph.
-  `dictionary-test` holds real records from each schema as its fixtures.
+  `DictionaryTests` holds real records from each schema as its fixtures.
 - **Dictionary is the default scope, and it is the lookup that always was.** The header's selector
   (⌘P) switches to Thesaurus, which asks only the enabled dictionaries whose `CFBundleName` names a
-  thesaurus — no Info.plist key marks one — and skips the public plain-text fallback, which reads
+  thesaurus (no Info.plist key marks one) and skips the public plain-text fallback, which reads
   every dictionary. The selector shows only while a thesaurus is enabled in Dictionary.app, re-read
   each time the screen opens. The scope lives on `DictionarySession` until quit, never on disk.
 - **Dictionary reads run off the main actor.** A long entry (`run`, `take`) is a few hundred blocks,
@@ -57,12 +57,12 @@ network, no bundled word list.
 
 ## Actions
 
-| Key | Does |
-| --- | --- |
-| ↑ / ↓ | Select a spelling candidate when suggestions are shown |
+| Key       | Does                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------- |
+| ↑ / ↓     | Select a spelling candidate when suggestions are shown                                                    |
 | ↵ / click | Show Details for the selected candidate; on a definition, ↵ copies the whole entry and closes the palette |
-| ⌥↵ | Copy Word — just the selected candidate or displayed definition's keyword, then close the palette |
-| ⌘↵ | Open the displayed definition or selected candidate in Dictionary — `dict://<term>` |
+| ⌥↵        | Copy Word: just the selected candidate or displayed definition's keyword, then close the palette          |
+| ⌘↵        | Open the displayed definition or selected candidate in Dictionary: `dict://<term>`                        |
 
 ⌘K offers the same actions for the displayed definition or selected candidate.
 
