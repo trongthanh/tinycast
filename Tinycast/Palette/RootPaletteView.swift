@@ -126,7 +126,7 @@ struct RootPaletteView: View {
                 history: core.chatHistory, chat: quickAI, coordinator: core.quickAICoordinator,
                 vm: vm, openActions: openActions, metrics: metrics)
         case .dictionary:
-            return DictionaryScreen(session: dictionary, core: core, vm: vm)
+            return DictionaryScreen(session: dictionary, coordinator: core.dictionaryCoordinator, vm: vm)
         case .calculatorHistory:
             return CalculatorHistoryScreen(
                 history: calcHistory, currencyRates: currencyRates, core: core, vm: vm,
@@ -641,13 +641,13 @@ struct RootPaletteView: View {
                 case .leaveArgumentField:
                     returnFocusToSearchField()
                 case .clearQuery:
-                    if settings.compactMode, vm.mode == .launcher { vm.forceExpanded = true }
                     vm.query = ""
                 case .exitExtensionScreen:
                     core.extensionCoordinator.exitExtensionScreen()
                 case .goBack:
                     goBack()
                 case .collapsePalette:
+                    vm.query = ""
                     vm.forceExpanded = false
                     resetCompactSelection()
                 case .hidePalette:

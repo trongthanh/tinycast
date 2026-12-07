@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a signed Tinycast.app into build/Tinycast-<version>.dmg. Usage: build-dmg.sh [version]
+# Build a signed Release app into build/<name>-<version>.dmg. Usage: build-dmg.sh [version]
 set -euo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -20,17 +20,12 @@ xcodebuild -project Tinycast.xcodeproj -scheme Tinycast -configuration Release \
     build
 
 NAME="$(xcodebuild -project Tinycast.xcodeproj -target Tinycast -configuration Release \
-    -showBuildSettings 2>/dev/null | awk -F' = ' '/^ *PRODUCT_NAME = / {print $2; exit}')"
+    -showBuildSettings 2>/dev/null | awk -F' = ' '/^ *PRODUCT_NAME = / && !found {print $2; found = 1}')"
 APP="$DERIVED/Build/Products/Release/${NAME}.app"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 DMG="build/${NAME}-${VERSION}.dmg"
 
 echo "▸ Packaging ${DMG}"
-STAGE="$(mktemp -d)"
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-rm -f "$DMG"
-diskutil image create from "$STAGE" --format UDZO --volumeName "$NAME" "$DMG" >/dev/null
-rm -rf "$STAGE"
+Scripts/make-dmg.sh "$APP" "$DMG"
 
 echo "✓ $DMG"

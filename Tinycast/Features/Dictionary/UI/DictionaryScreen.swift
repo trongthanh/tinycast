@@ -2,7 +2,7 @@ import SwiftUI
 
 struct DictionaryScreen: PaletteScreen {
     let session: DictionarySession
-    let core: AppCore
+    let coordinator: DictionaryCoordinator
     let vm: PaletteState
 
     enum Row: Identifiable {
@@ -47,7 +47,7 @@ struct DictionaryScreen: PaletteScreen {
         case .entry(let entry):
             primary = PopoverMenuItem(
                 title: String(localized: "Copy Definition"), systemImage: "doc.on.doc", shortcut: "↵"
-            ) { core.dictionaryCoordinator.copy(entry) }
+            ) { coordinator.copy(entry) }
         case .suggestion(let suggestion):
             primary = PopoverMenuItem(
                 title: String(localized: "Show Details"), systemImage: "character.book.closed", shortcut: "↵"
@@ -60,12 +60,12 @@ struct DictionaryScreen: PaletteScreen {
                 PopoverMenuItem(
                     title: String(localized: "Copy Word"), systemImage: "doc.on.doc", shortcut: "⌥↵"
                 ) {
-                    core.dictionaryCoordinator.copyWord(row.term)
+                    coordinator.copyWord(row.term)
                 },
                 PopoverMenuItem(
                     title: String(localized: "Open in Dictionary"), systemImage: "book", shortcut: "⌘↵"
                 ) {
-                    core.dictionaryCoordinator.openInDictionary(term: row.term)
+                    coordinator.openInDictionary(term: row.term)
                 }
             ])
     }
@@ -73,7 +73,7 @@ struct DictionaryScreen: PaletteScreen {
     func activate(at selection: Int) {
         guard let row = row(at: selection) else { return }
         switch row {
-        case .entry(let entry): core.dictionaryCoordinator.copy(entry)
+        case .entry(let entry): coordinator.copy(entry)
         case .suggestion(let suggestion): show(suggestion)
         }
     }
@@ -85,13 +85,13 @@ struct DictionaryScreen: PaletteScreen {
 
     func secondary(at selection: Int) -> Bool {
         guard let row = row(at: selection) else { return false }
-        core.dictionaryCoordinator.openInDictionary(term: row.term)
+        coordinator.openInDictionary(term: row.term)
         return true
     }
 
     func optionReturn(at selection: Int) -> Bool {
         guard let row = row(at: selection) else { return false }
-        core.dictionaryCoordinator.copyWord(row.term)
+        coordinator.copyWord(row.term)
         return true
     }
 

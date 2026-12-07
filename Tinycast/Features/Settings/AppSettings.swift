@@ -108,7 +108,7 @@ enum HideCurrentEvent: Int, CaseIterable, Identifiable, Sendable {
 @MainActor
 @Observable
 final class AppSettings {
-    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let defaults: UserDefaults
     private typealias Key = AppSettingsKey
 
     /// What `AppIndex` scans, in scan order; editing it re-indexes, being observed.
@@ -835,8 +835,9 @@ final class AppSettings {
         case .allowedDeepLinks: adopt(\.allowedDeepLinks, from: stored)
         // Read by the AI, Quick Actions and MCP stores, which reload themselves.
         case .aiInstalledProviders, .aiConnections, .aiDefaultModel, .aiWebSearch, .aiChoices,
-            .aiExpandsReasoning, .aiSystemPrompt, .aiSystemPromptEnabled, .aiRetention, .aiOpensTo,
-            .aiNewChatAfter, .aiToolRounds, .aiShownModels, .aiDisabledRoutes, .aiInstalledOverrides,
+            .aiExpandsReasoning, .aiUsageMenuBar, .aiUsageAlerts, .aiSystemPrompt,
+            .aiSystemPromptEnabled, .aiRetention, .aiOpensTo, .aiNewChatAfter, .aiToolRounds,
+            .aiShownModels, .aiDisabledRoutes, .aiInstalledOverrides,
             .mcpServers, .quickActionModel, .quickActionModelOverrides, .quickActionPreviews,
             .quickActionInstructions, .quickActionLanguage:
             break
@@ -852,18 +853,20 @@ final class AppSettings {
 
     /// With no per-app list the bundle follows macOS's languages, so this runs before any lookup.
     static func pinLanguage() {
-        UserDefaults.standard.set([storedLanguage.rawValue], forKey: Key.language.rawValue)
+        let defaults = UserDefaults.standard
+        let language = storedLanguage(in: defaults, domain: Bundle.main.bundleIdentifier)
+        defaults.set([language.rawValue], forKey: Key.language.rawValue)
     }
 
     /// The app's own domain only: a plain read falls through to the global list.
-    private static var storedLanguage: AppLanguage {
+    private static func storedLanguage(in defaults: UserDefaults, domain: String?) -> AppLanguage {
         AppLanguage(
-            storedPreferences: Bundle.main.bundleIdentifier
-                .flatMap(UserDefaults.standard.persistentDomain(forName:))?[Key.language.rawValue]
+            storedPreferences: domain.flatMap(defaults.persistentDomain(forName:))?[Key.language.rawValue]
                 as? [String], systemPreferences: SystemLanguages.preferred)
     }
 
-    init() {
+    init(defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier) {
+        self.defaults = defaults
         // The only feature switch that defaults on, so absence has to outrank a stored `false`.
         clipboardEnabled =
             defaults.object(forKey: Key.clipboardEnabled.rawValue) == nil
@@ -913,7 +916,7 @@ final class AppSettings {
             ?? .navigateBackOrClose
         appearance =
             defaults.string(forKey: Key.appearance.rawValue).flatMap(AppAppearance.init) ?? .system
-        language = Self.storedLanguage
+        language = Self.storedLanguage(in: defaults, domain: domain)
         calcNumberStyle =
             defaults.string(forKey: Key.calcNumberStyle.rawValue).flatMap(CalcNumberStyle.init)
             ?? .system

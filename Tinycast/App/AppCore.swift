@@ -80,6 +80,7 @@ final class AppCore {
     let chatPresets = ChatPresetStore()
     let chatGPTSubscription = ChatGPTSubscriptionManager()
     let installedAI = InstalledAIManager()
+    let planUsage = PlanUsageMonitor()
     @ObservationIgnored private var appliedLaunchRevisions: [InstalledAIKind: Int] = [:]
 
     /// Settings' own process only: its line to the main app, which panes read and ask through.
@@ -112,12 +113,37 @@ final class AppCore {
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
     @ObservationIgnored private(set) lazy var quicklinkCoordinator = QuicklinkCoordinator(
         store: quicklinks, settings: settings,
-        appIndex: appIndex, injector: textInjector, hotKeys: hotKeys, favorites: favorites,
-        visibility: visibility, ranking: launcherRanking, aliases: aliases,
-        windowController: windowController,
-        paletteCoordinator: paletteCoordinator,
+        appIndex: appIndex, hotKeys: hotKeys, favorites: favorites,
+        visibility: visibility, ranking: launcherRanking, aliases: aliases, palette: palette,
         clipboardHistory: { [unowned self] in self.snippetCoordinator.clipboardHistoryForExpansion() },
-        core: self)
+        effects: QuicklinkCoordinator.Effects(
+            isPaletteVisible: { [unowned self] in self.windowController.isVisible },
+            showPalette: { [unowned self] in self.paletteCoordinator.showPalette(mode: $0) },
+            hidePalette: { [unowned self] in self.paletteCoordinator.hidePalette(restoreFocus: $0) },
+            previousTarget: { [unowned self] in self.windowController.previousTarget },
+            captureContext: { [unowned self] in
+                self.textInjector.captureExpansionContext(target: $0, clipboardHistory: $1)
+            },
+            copySelection: { [unowned self] in await self.textInjector.copySelection(from: $0) },
+            handlesDeepLink: { [unowned self] in self.deepLinkCoordinator.handles($0) },
+            openDeepLink: { [unowned self] in self.deepLinkCoordinator.open($0, source: $1) },
+            sendToMainApp: { [unowned self] action in
+                guard let mainApp = self.mainApp else { return false }
+                mainApp.send(action)
+                return true
+            },
+            confirm: { [unowned self] title, message, symbol, confirmTitle, tone, role in
+                await self.confirm(
+                    title: title, message: message, symbol: symbol, confirmTitle: confirmTitle,
+                    tone: tone, confirmRole: role)
+            },
+            showMessage: { [unowned self] in self.showMessage($0, tone: $1) },
+            showNotice: { [unowned self] in
+                await self.showNotice(title: $0, message: $1, symbol: $2, tone: $3)
+            },
+            reportFailure: { [unowned self] in
+                await self.reportFailure(title: $0, message: $1, symbol: $2, recovery: $3)
+            }))
 
     @ObservationIgnored private(set) lazy var paletteCoordinator = PaletteCoordinator(
         palette: palette, settings: settings, appIndex: appIndex,
@@ -132,7 +158,20 @@ final class AppCore {
     @ObservationIgnored private(set) lazy var uninstallCoordinator = UninstallCoordinator(
         session: uninstall, palette: palette, paletteCoordinator: paletteCoordinator,
         appIndex: appIndex, runningApps: runningApps, hotKeys: hotKeys, favorites: favorites,
-        visibility: visibility, ranking: launcherRanking, aliases: aliases, core: self)
+        visibility: visibility, ranking: launcherRanking, aliases: aliases,
+        operation: UninstallOperation(
+            confirm: { [unowned self] title, message in
+                await self.confirm(
+                    title: title, message: message, symbol: "trash",
+                    confirmTitle: String(localized: "Move to Trash"))
+            },
+            quit: AppLauncher.quitAwaitingExit,
+            moveToTrash: UninstallRunner.moveToTrash,
+            showNotice: { [unowned self] title, message in
+                await self.showNotice(title: title, message: message, symbol: "trash", tone: .danger)
+            },
+            showMessage: { [unowned self] in self.showMessage($0) }),
+        core: self)
     @ObservationIgnored private(set) lazy var extensionCoordinator = ExtensionCoordinator(
         extensions: extensions, palette: palette, paletteCoordinator: paletteCoordinator,
         settingsCoordinator: settingsCoordinator, settings: settings, core: self)
@@ -155,7 +194,8 @@ final class AppCore {
         store: rooms, minimums: roomMinimums, ledger: roomParking, session: roomSession,
         settings: settings, appIndex: appIndex, hotKeys: hotKeys, favorites: favorites,
         visibility: visibility, ranking: launcherRanking, aliases: aliases, palette: palette,
-        paletteCoordinator: paletteCoordinator, core: self)
+        paletteCoordinator: paletteCoordinator,
+        hud: RoomHUDController(settings: settings, presenter: pillPresenter), core: self)
     @ObservationIgnored private(set) lazy var customCommandCoordinator = CustomCommandCoordinator(
         store: customCommands, settings: settings, appIndex: appIndex,
         paletteCoordinator: paletteCoordinator, settingsCoordinator: settingsCoordinator,
@@ -240,6 +280,9 @@ final class AppCore {
         chats: aiChats, settings: settings, appIndex: appIndex,
         paletteCoordinator: paletteCoordinator, settingsCoordinator: settingsCoordinator,
         core: self)
+    @ObservationIgnored private(set) lazy var planUsageCoordinator = PlanUsageCoordinator(
+        monitor: planUsage, settings: settings, aiSettings: aiSettings, installedAI: installedAI,
+        subscription: chatGPTSubscription, core: self)
     @ObservationIgnored private(set) lazy var quickAICoordinator = QuickAICoordinator(
         chats: aiChats, settings: settings, palette: palette,
         paletteCoordinator: paletteCoordinator, core: self)
@@ -249,7 +292,12 @@ final class AppCore {
         core: self)
 
     @ObservationIgnored private lazy var windowController = PaletteWindowController(core: self)
-    @ObservationIgnored private lazy var messageHUD = MessageHUDController(settings: settings)
+    /// Every pill shares this panel, so a later one replaces the earlier rather than stacking.
+    @ObservationIgnored private lazy var pillPresenter = HUDPresenter(
+        anchor: .edgeInset(Theme.Size.hudEdgeOffset), dwell: Theme.Duration.messageHUD,
+        screen: { [settings] in settings.openOnCursorScreen ? .underCursor : .primary })
+    @ObservationIgnored private lazy var messageHUD = MessageHUDController(
+        settings: settings, presenter: pillPresenter)
     private(set) var isShowingDialog = false
     /// A link that launched the app can arrive before `start` wires anything; it waits, then runs.
     @ObservationIgnored private var pendingURLs: [URL]? = []
@@ -309,6 +357,7 @@ final class AppCore {
             fileSearchCoordinator.applyPolicy()
             notesCoordinator.applyEnabled()
             aiChatCoordinator.applyEnabled()
+            planUsageCoordinator.applyEnabled()
             mcpCoordinator.applyEnabled()
             customQuickActions.onChange = { [weak self] _ in
                 self?.quickActionCoordinator.applyCustomQuickActionsPresence()
@@ -434,9 +483,7 @@ final class AppCore {
 
             observeFeatureSwitches()
 
-            // First launch binds no hotkey, so guide once; the marker is written at show-time.
             if !OnboardingState.hasOnboarded {
-                OnboardingState.markShown()
                 onboardingCoordinator.showOnboarding()
             } else if launchedByUser {
                 paletteCoordinator.showPalette(mode: .launcher)
@@ -813,6 +860,10 @@ final class AppCore {
         track(
             { _ = $0.notesShowsInMenuBar }, reproject: { $0.notesCoordinator.applyMenuBarItem() })
         track({ _ = $0.aiEnabled }, reproject: { $0.aiChatCoordinator.applyEnabled() })
+        track({ _ = $0.aiEnabled }, reproject: { $0.planUsageCoordinator.applyEnabled() })
+        track(
+            aiSettings, { _ = $0.usageMenuBarEnabled },
+            reproject: { $0.planUsageCoordinator.applyEnabled() })
         track(
             { _ = $0.dictationIdleRelease },
             reproject: {
@@ -1032,7 +1083,8 @@ final class AppCore {
     private func makeSettingsBindings() -> SettingsBindingSet {
         let shortcuts = HotKeySettingsFile(hotKeys: hotKeys)
         let launcher = LauncherSettingsFile(
-            appIndex: appIndex, aliases: aliases, visibility: visibility, shortcuts: shortcuts)
+            installedEntries: { [appIndex] in appIndex.apps }, aliases: aliases, visibility: visibility,
+            shortcuts: shortcuts)
         let bindings = SettingsFileSchema.bindings(
             settings: settings, ai: aiSettings, quickActions: quickActionSettings,
             shortcuts: shortcuts, launcher: launcher,

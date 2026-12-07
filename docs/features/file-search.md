@@ -13,11 +13,12 @@ design follows [fsearch](https://github.com/noahdunnagan/fsearch).
   exits; the app only maps the file, whose clean pages never count toward its footprint.
 - **Full Disk Access is required, and nothing is indexed without it.** `Permissions.hasFullDiskAccess()`
   probes a TCC-guarded file, which never prompts. The pane and the palette both say how to grant it.
-- **Scopes are the crawl roots.** Only what lies under a scope is indexed or searched; a scope inside
+- **Scopes are the crawl roots.** Only what lies under a scope appears in indexed results. A scope inside
   another stays listed but folds into it at crawl time, and a cleared list indexes nothing. The default
   is home (`~`): the rest of the disk is the system's, and apps are the launcher's.
 - **A matching ignore pattern skips a folder and everything in it at crawl time.** Changing either list
-  rebuilds the index, debounced by a second; the old index serves until the new one maps.
+  rebuilds the index, debounced by a second; the old index serves until the new one maps. Clearing
+  every scope drops the index at once.
 - **Hidden files are indexed only with Include hidden files on, and it is off by default.** The crawl
   skips a name that starts with a dot in `FileIndexCrawler.append`, the one place a listing is made, so a
   rebuild, a live diff and the walk of a new folder always agree. Bundle contents are always indexed and
@@ -103,6 +104,15 @@ order, so a parent always comes first), and then walks only the children of fold
 empty. A hit is scored on the first term its name holds, with the bonuses above; the overlay of live
 additions takes its folders from its path.
 
+A `/` separates terms as a space does, since no name holds one, and a leading `~/` or a bare `~` is
+dropped, so `tinycast/Tinycast/App` or `~/.claude/skills` matches through folders like the same words
+with spaces.
+A query that reads as a local path (`/`, `/…`, `~`, `~/…` or a local `file://` URL) is also checked on disk.
+With Full Disk Access this works during the first crawl or with an empty scope list. When the type filter
+admits it, the entry lists first, even if it is hidden, ignored or outside every scope. The filesystem
+resolves parent components and supplies the canonical spelling used to deduplicate indexed hits. A path
+that names a symbolic link directly keeps that link as the target of row actions.
+
 `prior` is set per folder at crawl time and inherited by its files: 2 under home and the cloud drives,
 1 elsewhere in plain sight (`/Applications`, `/Users/Shared`) and for hidden paths, 0 for system
 folders, `~/Library` and anything inside a bundle. A hidden path at 1 stays out of Recent and out of
@@ -111,18 +121,19 @@ the live diff's date comparison, so a tool that writes under `~/.claude` all day
 An empty query lists **Recent**: the 20 newest files with prior 2, by modification date. The session
 keeps those rows across closes and recomputes them in the background whenever the index is swapped in
 or a live update reaches a file Recent can list, so the screen opens on current rows at once. That
-recompute never touches the published results, so a list on screen holds still. Each run is stamped,
-and one that finishes after a newer one is dropped.
+recompute updates the kept rows while the published list holds still. When an index swap also re-runs
+the visible query, Recent reloads beside it, so neither waits for the other or holds back a typed query.
+A newer recents request supersedes an older one, even if the older one finishes last.
 
 Search results follow **Pop to Root Search**: closing with **Immediately** clears the session at once.
 With a delay, results stay with the preserved query until the reset fires; reopening before it fires
 keeps them. Live updates never re-run a published query, so a file removed meanwhile still lists and
 reports the failure when opened. Icons and previews are still purged on close.
 
-The 2026-10-13 benchmark (`Tests/FileSearchPerformanceTests.swift`, `/System /Applications /Library /usr`,
-844,911 entries) crawled in 5.2 s with a 103 MB helper peak and wrote a 16.6 MB index, down from 40 MB
-before names were interned and the per-entry folder and parent columns dropped. With whole-module
-optimization, queries took 0.3–2.7 ms and single letters 3.4 ms. On 2026-11-18 (857,059 entries)
+The 2026-10-13 measurement (`/System /Applications /Library /usr`, 844,911 entries) crawled in 5.2 s
+with a 103 MB helper peak and wrote a 16.6 MB index, down from 40 MB before names were interned and
+the per-entry folder and parent columns dropped. With whole-module optimization, queries took
+0.3–2.7 ms and single letters 3.4 ms. On 2026-11-18 (857,059 entries)
 single-term and name-filled queries were unchanged by folder matching, and queries completed through
 folders (`lproj localizable`, `appkit resources`, `xcode plist`) took 2.2–3.5 ms: about 1–1.5 ms for
 the folder pass, the rest for building the rows it adds.
@@ -225,7 +236,7 @@ it. `FileSearchPreviewKind` picks what draws the file, and `FileSearchSurface` m
 | ------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
 | movies, audio                   | `FileSearchMediaPlayer`         | it draws a movie's first frame but never plays one inside a non-activating panel         |
 | PDF                             | `PDFSurface`, PDFKit in process | it draws a PDF in an out-of-process `NSRemoteView` that never scrolls inside the palette |
-| text QuickLook shows as an icon | `PlainTextSurface`              | it renders only a declared `public.text` type as text                                    |
+| text QuickLook shows as an icon | `PlainTextSurface`              | it draws many declared text types (`.yml`, `.css`) and every undeclared one as an icon   |
 | everything else                 | `QuickLookSurface`              | -                                                                                        |
 
 The extension decides without touching the disk, except where it cannot: an undeclared extension
@@ -249,13 +260,11 @@ a folder, whose preview is its icon. Information rows are the compact variant; t
 in a detached task, never in `body`, and a folder shows no Size: its own record is a few bytes, which is
 never what the row means.
 
-**There is no Quick Look action.** The pane already previews the selection, and ↵ opens the file in
-its default app. A system `QLPreviewPanel` would take key, and the palette hides on `windowDidResignKey`.
-
 | Row                         | Chord | What it does                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Open File / Open Folder     | ↵     | `NSWorkspace`'s asynchronous configuration API; hides the palette without restoring focus, and reports a failure through the dialog controller                                                                                                                                                                                                    |
 | Show in Finder              | ⌘↵    | reveals and dismisses                                                                                                                                                                                                                                                                                                                             |
+| Quick Look                  | ⌘Y    | see [Quick Look](#quick-look); only on a file the system previews                                                                                                                                                                                                                                                                                 |
 | Share…                      | None  | `NSSharingServicePicker`, anchored to the palette's trailing edge so the row it was opened from stays visible beside it. Escape or a click elsewhere dismisses it, and the palette is never hidden, so the flow returns to the same row. There is no chord: the destinations are the system's, and it is the only place a system popover is right |
 | Copy File                   | ⇧⌘C   | the file itself on the pasteboard through `PasteboardFiles.write`, which declares `.fileURL` and the path as `.string`                                                                                                                                                                                                                            |
 | Copy Name                   | ⌥⌘C   | through `Paster`, palette stays open                                                                                                                                                                                                                                                                                                              |
@@ -275,6 +284,29 @@ empty completed query says what the active filter admits ("No files found", "No 
 blank screen with no recents says "Type to search files and folders". Without Full Disk Access the screen
 says so and ↵ opens the Privacy & Security pane; during the first build it shows the running item count.
 
+### Quick Look
+
+⌘Y opens the selected file in the system's `QLPreviewPanel`, driven by `PaletteQuickLookController`, which
+[Clipboard History](clipboard.md#quick-look) shares. `PaletteWindowController`, the palette's window delegate,
+owns it and answers Apple's `…PreviewPanelControl` methods.
+The panel is made non-activating, so it takes key as the palette does: `NSApp.activate()` is only a request,
+and when macOS refuses it the keys go to the app behind. It sits at `.dialog` level, above the palette.
+
+The palette stays up behind it. Escape, Space, ⌘Y and the close button close the panel, and ending control
+makes the palette key again. Hiding the palette closes the panel. When key leaves both windows, so
+`NSApp.keyWindow` is nil, both close; a share menu opened from the panel keeps it open.
+
+**Only a file the system previews offers the row and answers the chord.** macOS has no public query for
+that, so `Platform/QuickLookPolicy.swift` follows the types the system's own plug-ins declare, from the
+extension and without touching the disk. Off-screen `QLPreviewView` runs set the limits of the list:
+
+- Media must also be in `AVURLAsset.audiovisualContentTypes`, which leaves out `.mkv` and `.webm`.
+- `.ts` and `.mts` are refused, because they are as likely to be TypeScript as video.
+- XML matches exactly: an `.rss`, `.xib` or `.mobileconfig` conforms to it and draws as an icon.
+- Contact cards are left out, because their preview needs access to Contacts.
+- 3D models are an exact list, because a `.gltf` conforms to JSON and draws as an icon.
+- Folders, packages, undeclared extensions and types only another app's plug-in previews are left out.
+
 ### Dragging out
 
 A row drags its file or folder straight into another app (a Finder window, a browser's upload field,
@@ -291,8 +323,9 @@ delay old, since the reset clears its session.
 **Show in launcher** (`fileSearchShowInLauncher`, under the feature switch) adds a **Files** section to
 root search, between the ranked results and the `Use "…" with` fallbacks, so ↵ on a typed app name never
 opens a file. It lists the top five hits (`FileSearchQuery.launcherLimit`) once the trimmed query has
-three characters (`launcherMinimumLength`), the threshold category search uses. Shorter cancels the
-query and releases its rows.
+three characters (`launcherMinimumLength`), the threshold category search uses. Shorter queries
+cancel the search and release its rows, except a path with no words (`/`, `~`, `~/`), which lists only
+its own row.
 
 The launcher borrows this screen's `FileSearchSession` rather than keeping its own. Only one palette
 mode shows at a time, so nothing is held twice. An index swap or a trashed row updates both. And the
@@ -310,7 +343,7 @@ favorites lead indexed file hits in the Files section, with repeated paths remov
 five-row cap. Disabling File Search hides file favorites without deleting them. It is
 `LauncherScreen.Row.file`, id-prefixed `file-` because an application's entry id is its bundle path. It
 draws `FileSearchRow` with its location (name, dimmed parent path, then File or Folder) and answers
-the screen's own row actions: ↵ opens, ⌘↵ reveals, the copy, paste and trash chords run
+the screen's own row actions: ↵ opens, ⌘↵ reveals, the Quick Look, copy, paste and trash chords run
 `FileSearchActionsMenu.perform`, and a row drags out as a copy. Row icons come from the same transient
 fitted cache, purged when the palette hides.
 

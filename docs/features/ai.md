@@ -216,10 +216,10 @@ picker. ⌘J hands a Quick AI conversation to the window.
   treated the same way: the decoder is handed the key and header values, an Anthropic `error` event shows its message
   under its line, and an OpenAI-compatible one reads through `metadata.raw` too, or says the provider
   stopped the response when there is no sentence to show.
-- **`Model/` stays Foundation-only.** `AIProviderTests` compiles the shipped provider models and pins
+- **`Model/` stays Foundation-only.** `AIProviderTests` pins the shipped provider models'
   endpoints, request bodies, stream parsing, persistence repair, Codex protocol framing and both
   CLI routes' MCP launch encodings. Request
-  bodies are `AIRequestBody`'s, in `Model/`, precisely so a wrong shape fails a harness rather than a
+  bodies are `AIRequestBody`'s, in `Model/`, precisely so a wrong shape fails a test rather than a
   conversation.
 - **Grok and Cursor are text transports, not agents, and so is Claude with no server to
   run.** Claude runs one turn with no tools, browser integration, slash commands or persisted
@@ -339,6 +339,15 @@ picker. ⌘J hands a Quick AI conversation to the window.
   on-device model. Every transport funnels through `requestMessages(textBudget:)`, so no route can
   resend every image each turn or let history grow the payload as a chat goes on. The composer refuses a picture
   past the budget and says so, rather than letting send time drop it silently.
+- **Plan usage is read from the signed-in command, never from its credentials.** Claude's windows
+  come from the CLI's own `get_usage` control request, which answers without starting a turn, and
+  ChatGPT's from Codex's `account/rateLimits/read`. Tinycast never opens either tool's credential
+  store or calls a usage endpoint itself. A plan is read only while its route is on and ready, and
+  ChatGPT only when it is signed in with an account rather than an API key.
+- **Usage polling never holds the chat's Codex server.** `ChatGPTSubscriptionManager.readUsage()`
+  and `consumeResetCredit()` each start a server of their own and stop it on return, so a poll
+  every three minutes neither keeps the chat's server resident nor relaunches it mid-turn. A chat
+  turn that ends reads limits on its own server and hands them over through `onUsage`.
 
 ## Connections and routing
 
@@ -390,8 +399,8 @@ identifier whenever no loaded model is named by it exactly, even beside partial 
 adds only an exact catalog match, so a typed prefix never becomes a stored identifier. Tinycast does
 not ship or guess an API catalog that can become stale. Codex gets its models and reasoning efforts
 from `model/list`; OpenCode gets identifiers, variants, input modalities and tool support from its server's
-`model.list`, through `opencode api GET /api/model --standalone`, and an OpenCode older than 2 fails
-the check with a message rather than reading as signed out. Claude answers an `initialize` control request (written to a
+`model.list`, and an OpenCode older than 2 fails the check with a message rather than reading as
+signed out. Claude answers an `initialize` control request (written to a
 stream-json `-p` run that then gets no prompt, so no model is called) with its own `/model` list;
 `InstalledAIModel.claudeCatalog` keeps one row per resolved model (dropping `default`, which restates
 another), names each by the version its alias points at today ("Claude Opus 5.5"), and takes each
@@ -772,13 +781,18 @@ window, and every chat action either surface sends) is the nineteenth feature co
   to the defaults. After the first message the menu is a label and cannot be changed.
 - Delete a preset: the dialog asks first, the row leaves Settings and the composer menu, and chats it
   started keep their instructions.
-- Harnesses: `AIProviderTests` (instruction composition and its enable/disable setting, a preset's
+- Suites: `AIProviderTests` (instruction composition and its enable/disable setting, a preset's
   instructions, `ChatPresetStore`'s validation and unreadable-file refusal, endpoints,
   request bodies, stream decoding including leading
   think tags across content and SSE splits, persistence repair,
   Codex framing, on-device routing, the two MCP launch encodings and the two consent channels, the
   shown-model and switched-off-route rules, and a tool's override from settings to launch),
-  `OpenCodeMCPTests` (bridge authentication, scoped catalog, exact permissions, calls and limits),
+  `AIResponsesTests` (endpoint routing, native request parts, stream completion and failures,
+  tool continuation, turn budgets and cancellation),
+  `OpenCodeMCPTests` (bridge authentication, scoped catalog, exact permissions, calls and limits, and
+  an installed turn against the `opencode-stub.js` peer),
+  `OpenCodeCatalogTests` (the wait for plugins, sign-in and failure, and that the server always stops),
+  `ChatMarkdownTests` (selectable replies, find highlights, safe links and native equation layout),
   `SyntaxHighlightTests` (every grammar's tokens, language aliases, the size limit, and that every
   prefix of a streaming block scans in order and inside its own bounds),
   `AIChatTests` (`ChatSession`, `MarkdownBlock` with its math delimiters, LaTeX subset and
@@ -788,8 +802,8 @@ window, and every chat action either surface sends) is the nineteenth feature co
   `AIChatSurfacesState`'s one-live-place rule),
   and `AppleIntelligenceTests` (status copy, snapshot deltas,
   transcript assembly and error mapping, plus an optional real generation enabled with
-  `TINYCAST_TEST_APPLE_INTELLIGENCE=1` when this Mac can run one), all in
-  `run-tests.sh`.
+  `TINYCAST_TEST_APPLE_INTELLIGENCE=1` when this Mac can run one), all in the `TinycastTests`
+  target.
 
 ## Installed commands
 
@@ -815,7 +829,10 @@ the tool that was edited (Codex by stopping its server, which restarts on demand
 commands are never installed by Tinycast; Settings links to their own install docs and offers a sign-in
 command to copy. `InstalledAIManager` probes Claude, Grok, OpenCode and Cursor off-main, in parallel.
 Claude's auth status gates an `initialize` control request, and `InstalledAIModel.claudeCatalog` builds
-its model list from the answer. OpenCode's successful model list is both its auth check and catalog.
+its model list from the answer. OpenCode answers before its plugins load and its models come from them,
+so `OpenCodeCatalogService` runs one private `opencode serve --stdio` (`OpenCodeServer`), polls
+`plugin.list` until it lists a plugin, then reads `model.list`. That list is both its auth check and
+catalog: empty then means signed out, while a server that fails or stays silent for 30 seconds is a failure.
 Grok's `models` output is the catalog, but a signed-out CLI still exits 0 and prints that catalog under
 "You are not authenticated." That banner is the auth check, not the exit status. Cursor's
 `status --format json` gates `--list-models`.
@@ -898,6 +915,50 @@ reader's round setting caps calls, and the normal tool-result size budgets still
 failure and cancellation stop the listener and its pending calls. Rewrites and title requests get no
 tool session and retain the deny-all configuration.
 
+## Plan usage in the menu bar
+
+Settings → AI → Usage → **Show usage in menu bar** (`aiUsageMenuBar`, off by default, and off with
+AI) adds a status item owned by `PlanUsageCoordinator`. Its gauge is a ring around the provider's
+mark, filled to one window: the fullest by default, or the one picked under **Show in Menu Bar**.
+The pick is menu state in `UserDefaults` (`aiUsageMenuBarPin`), not a preference, and a picked
+window that is gone leaves the gauge on the fullest. The ring is a template image while every limit
+is comfortable and turns orange at 80% and red at 95%, the same `PlanUsage.Level` that colours each
+meter.
+
+The menu is a native `NSMenu`: a hosted `PlanUsageSection` per provider (mark, plan, and per window
+a meter with the share used, the countdown and the clock time of the reset), then native items.
+Each meter carries a pace mark at the share of the window already gone, so fill past it is use
+ahead of pace; once a tenth of the window has passed, a window on course to run out before its
+reset says when. **Reset ChatGPT Limits…** appears when Codex identifies an available credit.
+Tinycast confirms that credit through `DialogController` and verifies it is still available on the
+server that redeems it.
+
+`PlanUsageMonitor` reads every ready provider every three minutes, again when the menu opens (no
+provider more than once in 30 seconds), when a provider finishes its check or is switched off, and
+on wake; it stops polling while the Mac sleeps. A failed read keeps the last numbers and says
+**Couldn't refresh**; numbers older than fifteen minutes say how old. Claude is read again when a
+chat reply on Claude lands, and Codex hands over what each turn read. Older reads cannot replace
+newer results, and a forced refresh requested during a read runs as soon as it completes. Nothing
+is cached on disk. The first read takes about a second.
+
+**Usage alerts** (`aiUsageAlerts`, on by default) shows a HUD when a window crosses 80% or 95%,
+and when one that was at least 80% falls below half of where it was, which only a reset does.
+`PlanUsageAlertPolicy` compares one read with the one before it, so a limit already high at launch
+stays quiet, and each refresh earns one notice at most, the most severe.
+
+`PlanUsageTests` covers both providers' replies, reset credits, window thresholds and pace,
+pinning, alerts, display text and the order of overlapping reads.
+
+### Usage sweep
+
+- With Show usage in menu bar on and Claude or Codex ready, the gauge appears within a second of
+  launch, its ring and mark ink like the neighbouring items on a light and a dark menu bar, and its
+  tooltip names the window it follows.
+- The usage menu's sections line up with the native items below them, and its meters' pace marks
+  sit inside the meter's height on both appearances.
+- Picking a window under Show in Menu Bar moves the gauge to it; switching that provider off in
+  Providers moves the gauge back to the fullest remaining window.
+
 ## Web search and attachments
 
 `AIRequest.webSearch`, `AIMessage.images` and `AIMessage.documents` are provider-neutral; each
@@ -976,7 +1037,7 @@ truncated: a silently truncated CSV is a lie the model then answers confidently.
 `AIAttachmentPolicy` is the one place deciding what may be attached and as what. It is pure and
 Foundation-only, so `AIChatTests` pins it. It uses **extension allowlists rather than
 `UTType.conforms(to:)`**: a machine's installed apps declare types, so a conformance answer differs
-between two Macs and would make a harness machine-dependent, the exact environment coupling
+between two Macs and would make a test machine-dependent, the exact environment coupling
 `Model/` exists to keep out. Adding a type is a one-line change; a type answer that differs per Mac
 is a bug you cannot reproduce.
 Images are re-encoded to PNG and bounded to 1568px on the long edge, off-main on a detached task so
@@ -1115,6 +1176,8 @@ answer and must not arrive on another Mac unread. `aiRetention`, `aiOpensTo` and
 join them: all three are decisions about conversations that never leave the Mac that had them, and
 an import must not arrive carrying an instruction to delete them. `aiToolRounds` stays behind too: it
 limits what a tool-driven reply may spend, and an import must not raise that unasked.
+`aiUsageMenuBar` and `aiUsageAlerts` stay behind as well: they read the commands signed in on this
+Mac, and no other AI setting travels.
 `aiShownModels` and `aiDisabledRoutes` name this Mac's own tools, connections and their models, which
 another Mac may not have. `aiInstalledOverrides` names a command to run and the variables to run it
 with, and an import must never decide which program a Mac launches. None of the three has a
