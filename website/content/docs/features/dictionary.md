@@ -1,6 +1,6 @@
 ---
 title: Define Word
-description: Look up a word in your Mac's dictionaries from the launcher, and copy its definition.
+description: Look up a word in your Mac's dictionaries and copy the keyword or its definition.
 ---
 
 **Define Word** shows a word's dictionary entry in the launcher, read from the dictionaries already
@@ -22,16 +22,21 @@ The entry shows the word and its pronunciation, then each part of speech with it
 You can select and copy any part of it.
 
 With nothing typed, the screen says **Type a word to define**. If none of your dictionaries knows
-the word, it says **No definition found**.
+the word, the launcher offers spelling suggestions when available and otherwise says **No definition found**.
 
 ## Actions
 
 | Action             | Shortcut                      |
 | ------------------ | ----------------------------- |
-| Copy Definition    | <kbd>return</kbd>             |
-| Open in Dictionary | <kbd>⌘</kbd><kbd>return</kbd> |
+| Show Details (on a suggestion) | <kbd>return</kbd> or click     |
+| Copy Word (on a definition)    | <kbd>return</kbd>              |
+| Copy Definition                | <kbd>⌥</kbd><kbd>return</kbd> |
+| Open in Dictionary             | <kbd>⌘</kbd><kbd>return</kbd> |
 
-**Copy Definition** copies the whole entry as plain text and closes the launcher. **Open in
+On a spelling suggestion, press **Return** to open its definition without copying. Once the
+entry is displayed, press **Return** again to copy just the word and close the launcher. A toast
+confirms which word was copied. Press **Option–Return** instead to copy the whole entry as plain
+text and close the launcher. **Open in
 Dictionary** opens the word in Dictionary.app.
 
 ## Which dictionaries

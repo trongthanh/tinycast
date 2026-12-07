@@ -52,19 +52,21 @@ network, no bundled word list.
   the native ranking and accents. The service checks that each candidate has a definition before
   retaining up to twelve, each with a single-line definition preview including pronunciation and
   part of speech when available. The preview comes from the definition used to verify the candidate, scoped to the selected
-  thesaurus when applicable; whitespace is collapsed and a repeated keyword is omitted. Selecting one rewrites
-  the search field and looks it up; it never copies an unrelated definition or silently changes the query.
+  thesaurus when applicable; whitespace is collapsed and a repeated keyword is omitted. Showing a candidate's
+  details rewrites the search field and looks it up without copying.
 
 ## Actions
 
 | Key       | Does                                                                                                      |
 | --------- | --------------------------------------------------------------------------------------------------------- |
-| ↑ / ↓     | Select a spelling candidate when suggestions are shown                                                    |
-| ↵ / click | Show Details for the selected candidate; on a definition, ↵ copies the whole entry and closes the palette |
-| ⌥↵        | Copy Word: just the selected candidate or displayed definition's keyword, then close the palette          |
-| ⌘↵        | Open the displayed definition or selected candidate in Dictionary: `dict://<term>`                        |
+| ↑ / ↓     | Select a spelling candidate                                                                             |
+| ↵         | Show Details for the selected candidate, or copy the displayed entry's keyword and close the palette    |
+| ⌥↵        | Copy the full definition and close the palette; unavailable on a suggestion                              |
+| click     | Show Details for the clicked candidate                                                                  |
+| ⌘↵        | Open the displayed definition or selected candidate in Dictionary: `dict://<term>`                     |
 
-⌘K offers the same actions for the displayed definition or selected candidate.
+⌘K offers the same actions for the displayed definition or selected candidate. After a successful
+Copy Word, a toast confirms which word was copied.
 
 The first enabled dictionary in the selected scope that knows the term answers, in Dictionary.app's own order. A term none of
 them knows shows selectable spelling candidates when available, or “No definition found” otherwise.

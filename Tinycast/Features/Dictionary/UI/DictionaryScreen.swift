@@ -33,7 +33,7 @@ struct DictionaryScreen: PaletteScreen {
     }
 
     var primaryActionTitle: String {
-        entry == nil ? String(localized: "Show Details") : String(localized: "Copy Definition")
+        entry == nil ? String(localized: "Show Details") : String(localized: "Copy Word")
     }
 
     private func row(at selection: Int) -> Row? {
@@ -42,38 +42,34 @@ struct DictionaryScreen: PaletteScreen {
 
     func actions(at selection: Int) -> PopoverMenuContent? {
         guard let row = row(at: selection) else { return nil }
-        let primary: PopoverMenuItem
+        var items: [PopoverMenuItem]
         switch row {
         case .entry(let entry):
-            primary = PopoverMenuItem(
-                title: String(localized: "Copy Definition"), systemImage: "doc.on.doc", shortcut: "↵"
-            ) { coordinator.copy(entry) }
-        case .suggestion(let suggestion):
-            primary = PopoverMenuItem(
-                title: String(localized: "Show Details"), systemImage: "character.book.closed", shortcut: "↵"
-            ) { show(suggestion) }
-        }
-        return PopoverMenuContent(
-            header: row.term,
-            items: [
-                primary,
-                PopoverMenuItem(
-                    title: String(localized: "Copy Word"), systemImage: "doc.on.doc", shortcut: "⌥↵"
-                ) {
-                    coordinator.copyWord(row.term)
+            items = [
+                PopoverMenuItem(title: primaryActionTitle, systemImage: "doc.on.doc", shortcut: "↵") {
+                    coordinator.copyWord(entry.term)
                 },
                 PopoverMenuItem(
-                    title: String(localized: "Open in Dictionary"), systemImage: "book", shortcut: "⌘↵"
-                ) {
-                    coordinator.openInDictionary(term: row.term)
+                    title: String(localized: "Copy Definition"), systemImage: "doc.on.doc", shortcut: "⌥↵"
+                ) { coordinator.copy(entry) }
+            ]
+        case .suggestion(let suggestion):
+            items = [
+                PopoverMenuItem(title: primaryActionTitle, systemImage: "character.book.closed", shortcut: "↵") {
+                    show(suggestion)
                 }
-            ])
+            ]
+        }
+        items.append(PopoverMenuItem(
+            title: String(localized: "Open in Dictionary"), systemImage: "book", shortcut: "⌘↵"
+        ) { coordinator.openInDictionary(term: row.term) })
+        return PopoverMenuContent(header: row.term, items: items)
     }
 
     func activate(at selection: Int) {
         guard let row = row(at: selection) else { return }
         switch row {
-        case .entry(let entry): coordinator.copy(entry)
+        case .entry(let entry): coordinator.copyWord(entry.term)
         case .suggestion(let suggestion): show(suggestion)
         }
     }
@@ -90,8 +86,8 @@ struct DictionaryScreen: PaletteScreen {
     }
 
     func optionReturn(at selection: Int) -> Bool {
-        guard let row = row(at: selection) else { return false }
-        coordinator.copyWord(row.term)
+        guard case .entry(let entry) = row(at: selection) else { return false }
+        coordinator.copy(entry)
         return true
     }
 

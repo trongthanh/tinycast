@@ -82,7 +82,7 @@ A chord aimed at the selected row (⌃X, ⇧⌘F, ⌘Y and the rest) follows the
 `PaletteShortcut` recognises the key and carries its compact-bar and open-menu guards, and the screen
 answers through `perform(_:at:)`, so a new chord never adds a cast to the shell. Option-Return uses
 `optionReturn(at:)`: clipboard and emoji keep pasting with the palette open, while Dictionary copies
-the selected keyword and closes it.
+the full definition when an entry is shown. Plain Return opens a suggestion or copies the displayed keyword.
 
 Where a reset leaves the highlight is the screen's to say too. Every reset (an open, a new query, a
 new filter) goes through `RootPaletteView.land()`, which reads `landingSelection`. Dictionary waits

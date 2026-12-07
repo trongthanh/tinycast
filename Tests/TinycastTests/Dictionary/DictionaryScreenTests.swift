@@ -15,6 +15,17 @@ struct DictionaryScreenTests {
         try #require(condition(), "the lookup settles before the deadline")
     }
 
+    @Test func aFailedWordCopyDoesNotShowASuccessMessage() {
+        var messages: [String] = []
+        let coordinator = DictionaryCoordinator(
+            toggle: { _ in }, hide: { _ in }, copyText: { _ in false },
+            openURL: { _ in }, showMessage: { messages.append($0) })
+
+        coordinator.copyWord("receive")
+
+        #expect(messages.isEmpty)
+    }
+
     @Test func wordAndDefinitionActionsUseTheDisplayedRow() async throws {
         let candidates = DictionaryLookup(
             term: "recieve", entry: nil,
@@ -28,9 +39,11 @@ struct DictionaryScreenTests {
         var hides: [Bool] = []
         var copied: String?
         var opened: URL?
+        var messages: [String] = []
         let coordinator = DictionaryCoordinator(
             toggle: { _ in }, hide: { hides.append($0) },
-            copyText: { copied = $0 }, openURL: { opened = $0 })
+            copyText: { copied = $0; return true }, openURL: { opened = $0 },
+            showMessage: { messages.append($0) })
         let vm = PaletteState()
         vm.query = "recieve"
         session.lookUp(vm.query)
@@ -38,39 +51,45 @@ struct DictionaryScreenTests {
         let screen = DictionaryScreen(session: session, coordinator: coordinator, vm: vm)
 
         #expect(screen.rows.map(\.term) == ["receive", "relieve"], "candidate rows keep native order")
-        #expect(screen.primaryActionTitle == "Show Details", "Return offers details for candidates")
-        screen.activate(at: 1)
-        #expect(vm.query == "relieve", "Return rewrites the query to the selected candidate")
-        #expect(copied == nil, "showing details does not copy anything")
-        vm.query = "a pending query"
+        #expect(screen.primaryActionTitle == "Show Details")
         let dispatched: any PaletteScreen = screen
-        #expect(dispatched.optionReturn(at: 1), "Option-Return is handled through the screen protocol")
-        #expect(copied == "relieve", "Option-Return copies the displayed candidate, not the query")
-        #expect(hides == [false], "Copy Word closes the palette")
-        #expect(!screen.optionReturn(at: -1), "a negative selection does not copy")
-        #expect(!screen.optionReturn(at: 2), "an out-of-range selection does not copy")
-        #expect(hides == [false], "invalid selections have no effects")
+        #expect(!dispatched.optionReturn(at: 1), "suggestions do not have a copy shortcut")
+        screen.activate(at: -1)
+        screen.activate(at: 2)
+        #expect(vm.query == "recieve", "invalid selections have no effects")
+        screen.activate(at: 1)
+        #expect(vm.query == "relieve", "Return opens the selected candidate")
+        #expect(copied == nil, "showing details does not copy anything")
+        #expect(hides.isEmpty, "showing details keeps the palette open")
 
         let menu = try #require(screen.actions(at: 0))
         #expect(menu.header == "receive", "the menu addresses the selected candidate")
-        #expect(
-            menu.items.map(\.title) == ["Show Details", "Copy Word", "Open in Dictionary"],
-            "candidate actions include keyword copying before opening Dictionary")
-        #expect(menu.items.map(\.shortcut) == ["↵", "⌥↵", "⌘↵"], "menu shortcuts match keyboard actions")
-        let copyAction = try #require(menu.items.dropFirst().first)
-        copyAction.action()
-        #expect(copied == "receive", "the menu copies the same keyword as Option-Return")
+        #expect(menu.items.map(\.title) == ["Show Details", "Open in Dictionary"])
+        #expect(menu.items.map(\.shortcut) == ["↵", "⌘↵"])
+        let showDetails = try #require(menu.items.first)
+        showDetails.action()
+        #expect(vm.query == "receive")
+        #expect(copied == nil)
+        #expect(hides.isEmpty)
         #expect(screen.secondary(at: 0), "Command-Return still opens Dictionary")
         #expect(opened?.absoluteString == "dict://receive", "Dictionary opens the selected term")
 
-        vm.query = "receive"
         session.lookUp(vm.query)
         try await waitUntil { session.lookup == definition }
-        #expect(screen.primaryActionTitle == "Copy Definition", "an exact entry keeps its primary action")
-        #expect(screen.optionReturn(at: 0), "Option-Return also handles an exact entry")
-        #expect(copied == "receive", "an exact entry copies only its keyword on Option-Return")
+        #expect(screen.primaryActionTitle == "Copy Word")
+        #expect(!dispatched.optionReturn(at: -1))
+        #expect(!dispatched.optionReturn(at: 1))
+        #expect(dispatched.optionReturn(at: 0))
+        #expect(copied == definition.entry?.text, "Option-Return copies the full definition")
+        #expect(messages.isEmpty, "suggestions and full-definition copies do not show the keyword toast")
+        vm.query = "a pending query"
         screen.activate(at: 0)
-        #expect(copied == definition.entry?.text, "Return on an exact entry still copies its definition")
+        #expect(copied == "receive", "Return copies the displayed keyword, not the query")
+        #expect(messages == ["“receive” copied to clipboard"])
+        #expect(hides == [false, false, false], "opening Dictionary and copying both close the palette")
+        let definitionMenu = try #require(screen.actions(at: 0))
+        #expect(definitionMenu.items.map(\.title) == ["Copy Word", "Copy Definition", "Open in Dictionary"])
+        #expect(definitionMenu.items.map(\.shortcut) == ["↵", "⌥↵", "⌘↵"])
 
         let vietnamese = DictionaryEntry(term: "trà", plainText: "tea")
         let variants = DictionaryLookup(term: "tra", entry: nil, suggestions: [
