@@ -134640,54 +134640,54 @@
         }
       }
     },
-    "Tinycast Settings" : {
+    "T3Cast Settings" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tinycast-Einstellungen"
+            "value" : "T3Cast-Einstellungen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ajustes de Tinycast"
+            "value" : "Ajustes de T3Cast"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Réglages de Tinycast"
+            "value" : "Réglages de T3Cast"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tinycast設定"
+            "value" : "T3Cast設定"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tinycast 설정"
+            "value" : "T3Cast 설정"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ajustes do Tinycast"
+            "value" : "Ajustes do T3Cast"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Настройки Tinycast"
+            "value" : "Настройки T3Cast"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tinycast 设置"
+            "value" : "T3Cast 设置"
           }
         }
       }

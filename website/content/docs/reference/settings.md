@@ -3,7 +3,7 @@ title: Settings
 description: Every Settings pane, what's in it, and the defaults.
 ---
 
-Open Settings with <kbd>⌘</kbd><kbd>,</kbd> from the palette, the **Tinycast Settings** command or
+Open Settings with <kbd>⌘</kbd><kbd>,</kbd> from the palette, the **T3Cast Settings** command or
 the menu bar icon. It's a regular, resizable window.
 
 **The search field finds any setting by name**, and also by related words that aren't in its title:
